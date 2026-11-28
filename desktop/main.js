@@ -1,5 +1,5 @@
 // 單字本 Windows 版：把網頁版包成桌面程式（資料存在這台電腦）
-const { app, BrowserWindow, shell, ipcMain, net, nativeTheme, screen } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, net, nativeTheme, screen, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -43,6 +43,19 @@ function createWindow() {
   }
   win.loadFile(path.join(__dirname, 'www', 'index.html'));
   if (SELFTEST) win.webContents.once('did-finish-load', () => setTimeout(runSelftest, 3000));
+  // 右鍵：反白了字就可以「查詢」；輸入框裡可以剪下、複製、貼上
+  win.webContents.on('context-menu', (ev, p) => {
+    const sel = (p.selectionText || '').trim();
+    const items = [];
+    if (sel) {
+      const short = sel.length > 24 ? sel.slice(0, 24) + '…' : sel;
+      items.push({ label: `查詢「${short}」`, click: () => win && win.webContents.send('query', sel.slice(0, 500)) });
+      items.push({ type: 'separator' });
+    }
+    if (p.isEditable) items.push({ label: '剪下', role: 'cut' }, { label: '複製', role: 'copy' }, { label: '貼上', role: 'paste' });
+    else if (sel) items.push({ label: '複製', role: 'copy' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   // 外部連結用瀏覽器開
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (ev, url) => {

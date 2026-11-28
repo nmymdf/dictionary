@@ -14,6 +14,8 @@ import android.provider.MediaStore;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
+import android.view.ActionMode;
+import android.view.Menu;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
@@ -58,6 +60,25 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private ValueCallback<Uri[]> fileCallback;
+
+    /** 長按反白文字時，跳出的選單（複製、全選…）多一個「查詢」：把反白的字送到單字本的查詢。 */
+    private static final int MENU_QUERY = 0x5101;
+
+    @Override
+    public void onActionModeStarted(ActionMode mode) {
+        super.onActionModeStarted(mode);
+        Menu menu = mode.getMenu();
+        if (menu.findItem(MENU_QUERY) != null) return;
+        menu.add(Menu.NONE, MENU_QUERY, 0, "查詢").setOnMenuItemClickListener(item -> {
+            if (web == null) { mode.finish(); return true; }
+            // 先讀出反白的字，再關掉選單（關掉選單時反白會消失）
+            web.evaluateJavascript("String(window.getSelection ? window.getSelection() : '')", value -> {
+                mode.finish();
+                web.evaluateJavascript("window.__querySelected && window.__querySelected(" + value + ")", null);
+            });
+            return true;
+        });
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

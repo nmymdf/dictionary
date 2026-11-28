@@ -1206,3 +1206,28 @@ html:not(.wide) .topbar .brand-meta { flex-direction: column; gap: 0; align-item
 .ans-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ans-word { font-size: 1.3rem; }
 .ans-ex { display: flex; align-items: center; gap: 8px; }
+
+/* v1.16 單字分級 */
+.level-chips { align-items: center; }
+.level-chips .muted { margin-right: 4px; }
+.fchip.lv-hard.on { background: #c0504d; color: #fff; }
+.fchip.lv-mid.on { background: #c9a227; color: #1a1a1a; }
+.fchip.lv-easy.on { background: #3f9e6e; color: #fff; }
+.side-level h3 { display: flex; align-items: baseline; gap: 8px; }
+.side-level .lv { border-top: 1px solid var(--line); }
+.side-level .lv summary { display: flex; justify-content: space-between; align-items: center; padding: 10px 4px; cursor: pointer; font-weight: 600; }
+.side-level .lv-hard .lv-name { color: #c0504d; }
+.side-level .lv-mid .lv-name { color: #b08a17; }
+.side-level .lv-easy .lv-name { color: #3f9e6e; }
+.side-level .lv-list { list-style: none; margin: 0 0 8px; padding: 0; max-height: 320px; overflow-y: auto; }
+.side-level .lv-list a { display: flex; gap: 8px; align-items: baseline; padding: 5px 4px; border-radius: 8px; color: var(--ink); }
+.side-level .lv-list a:hover { background: var(--bg); }
+.side-level .lv-list .muted { font-size: .85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* v1.16 容易搞混的提醒 */
+.conf-box { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--accent-weak); display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.conf-h { margin: 0; font-weight: 700; font-size: .9rem; display: flex; align-items: center; gap: 6px; }
+.conf-item { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.conf-zh { color: var(--ink); }
+.conf-why { font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.conf-no { margin-left: auto; }

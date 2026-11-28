@@ -6,4 +6,5 @@ contextBridge.exposeInMainWorld('DesktopApp', {
   fetchAudio: (url) => ipcRenderer.invoke('fetch-audio', url),
   setDark: (dark) => ipcRenderer.send('set-dark', !!dark),
   appReady: () => ipcRenderer.send('app-ready'),
+  onQuery: (cb) => ipcRenderer.on('query', (ev, text) => cb(text)),
 });

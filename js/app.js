@@ -5,7 +5,7 @@
 
   /* ---------- 狀態 ---------- */
   const DAYMS = 86400000;
-  const APP_VERSION = '1.15.0';
+  const APP_VERSION = '1.16.0';
   const APP_DATE = '2026/10/01';
   const IS_DESKTOP = !!window.DesktopApp;
   const DEFAULT_SETTINGS = {
@@ -31,9 +31,13 @@
     settings: { ...DEFAULT_SETTINGS },
     mode: 'word',
     draft: '',
-    lib: { src: 'old', filter: 'all', usage: 'all', tag: '', q: '', sort: 'file', limit: 100 },
+    lib: { src: 'old', filter: 'all', usage: 'all', tag: '', q: '', sort: 'file', limit: 100, level: '' },
     reviewSetup: { range: 'all', mode: 'mix', tag: '', open: false },
     devLog: {},
+    devNew: {},            // 每台裝置每天做了幾個新字（同步，兩台加起來算）
+    sessMark: null,
+    mixups: {},            // 選擇題選錯：「把 A 當成 B」{ 'a|b': {n, at} }（同步）
+    notConf: {},           // 按了「不算」的容易搞混組合 { 'a|b': 時間 }（同步）        // 這一輪複習最後一次變動 {sid, at, day, done}（同步用）
     session: null,
     backup: { file: null, parsed: null, strategy: 'merge', result: null },
     imp: { step: 1, files: [], parsed: null, error: '' },
@@ -436,6 +440,16 @@
     head = n(head); q = n(q);
     return head === q || new RegExp('^' + wordRe(head).source + '$', 'i').test(q);
   }
+  // 反白後查詢：電腦版右鍵選單、手機長按選單的「查詢」都會叫這裡
+  function querySelected(text) {
+    text = normText(String(text || '')).slice(0, 500);
+    if (!text) return;
+    try { window.getSelection().removeAllRanges(); } catch (e) { /* 沒關係 */ }
+    S.draft = '';
+    runQuery(text);
+  }
+  window.__querySelected = (t) => querySelected(t);
+  if (window.DesktopApp && window.DesktopApp.onQuery) window.DesktopApp.onQuery((t) => querySelected(t));
   function showResult(kind, q, phraseOf, lenient) {
     S.cur = { kind, q };
     const key = keyOf(S.cur);
@@ -704,6 +718,19 @@
 </li>`;
   }
 
+  // 查詢頁右邊（電腦）：複習過的字分成困難、中等、簡單，點一下展開那一級的字
+  function levelSide() {
+    const by = { hard: [], mid: [], easy: [] };
+    S.entries.forEach((e) => { const l = levelOf(e); if (l) by[l].push(e); });
+    const n = by.hard.length + by.mid.length + by.easy.length;
+    if (!n) return '';
+    const row = (e) => `<li><a href="${pageHref(e.type, e.text)}"><b lang="en">${esc(e.text)}</b><span class="muted">${esc(zhShort(e).slice(0, 24))}</span></a></li>`;
+    return `<section class="block side-level">
+      <h3>單字分級 <span class="muted small tnum">複習過的 ${n} 個</span></h3>
+      ${LEVELS.map(([k, t]) => `<details class="lv lv-${k}"><summary><span class="lv-name">${t}</span><span class="tnum">${by[k].length}</span></summary>
+        ${by[k].length ? `<ul class="lv-list">${by[k].sort((a, b) => a.text.localeCompare(b.text)).map(row).join('')}</ul>` : '<p class="muted small">（沒有）</p>'}</details>`).join('')}
+    </section>`;
+  }
   function viewSearch() {
     const isSent = S.mode === 'sentence';
     const empty = !S.entries.some((e) => e.src === 'import');
@@ -740,6 +767,7 @@
       </section>` : ''}
       </div><aside class="s-side">
       ${curSide()}
+      ${levelSide()}
       <section class="block side-recent">
         <div class="block-head"><h3>最近查過</h3>${S.recent.length ? '<button class="link small" data-act="clear-recent">清除</button>' : ''}</div>
         ${S.recent.length ? `<ul class="list recent">${S.recent.map(recentRow).join('')}</ul>` : '<p class="muted small empty-hint">最近查過的 20 個字和句子會列在這裡。<br>想留下來複習，在查詢結果按「加入複習」，會存到「新查的」。</p>'}
@@ -980,6 +1008,7 @@
     };
     let list = real.filter((e) => (L.filter === 'all') || (L.filter === 'star' && e.starred) || (L.filter === e.type));
     if (L.tag && !isNewTab) list = list.filter((e) => e.tags.includes(L.tag));
+    if (L.level) list = list.filter((e) => levelOf(e) === L.level);
     if (L.q) {
       const q = L.q.toLowerCase().trim();
       list = list.filter((e) => e.text.toLowerCase().includes(q) || zhShort(e).includes(L.q.trim()));
@@ -1006,6 +1035,7 @@
       <div class="lib-tools">
         <label class="lib-search">${ic('search')}<input id="lib-q" type="search" placeholder="搜尋英文或中文" value="${esc(L.q)}"></label>
         <div class="fchips">${f('all', '全部')}${isNewTab ? '' : f('star', '複習中')}${f('word', '單字')}${f('sentence', '句子')}</div>
+        <div class="fchips level-chips"><span class="muted small">分級</span>${[['', '不分']].concat(LEVELS).map(([k, t]) => `<button class="fchip lv-${k || 'all'} ${L.level === k ? 'on' : ''}" data-act="lib-level" data-l="${k}">${t}${k ? `<span class="tnum">${real.filter((e) => levelOf(e) === k).length}</span>` : ''}</button>`).join('')}</div>
         <div class="filter-row">
           ${isNewTab ? '' : `<label class="sort">檔案
             <select id="lib-tag"><option value="">全部</option>${allTags().map((t) => `<option value="${esc(t)}" ${L.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
@@ -1175,6 +1205,21 @@
   const isNew = (e) => inReview(e) && !e.review.reps;
   const isDue = (e) => inReview(e) && e.review.reps > 0 && e.review.due <= endOfToday();
   const isLeech = (e) => inReview(e) && (e.review.lapses || 0) + Math.max(0, (e.review.wrong || 0) - 1) >= LEECH;
+  /* 單字分級（只算複習過的字）：
+     困難：上次按「不熟」、頑固字，或答錯過 2 次以上還沒到「簡單」
+     簡單：上次按「簡單」「很熟」（或答對選擇題），而且間隔 30 天以上
+     中等：其他複習過的字
+     舊的紀錄沒有記上次按哪個鈕，就用間隔天數和答錯次數判斷 */
+  const LEVELS = [['hard', '困難'], ['mid', '中等'], ['easy', '簡單']];
+  function levelOf(e) {
+    const rv = e.review;
+    if (!rv || !rv.reps) return null;
+    const days = Number(rv.days ?? rv.s) || 0;
+    if (rv.g === 1 || (rv.g == null && (rv.wrong || 0) > 0 && days <= 7) || isLeech(e)) return 'hard';
+    if ((rv.g == null || rv.g >= 3) && days >= 30) return 'easy';
+    if ((rv.wrong || 0) >= 2) return 'hard';
+    return 'mid';
+  }
   const notRare = () => true;
   const inScope = (e) => S.settings.reviewScope === 'all' || (S.settings.reviewScope === 'new') === (e.src === 'new');
 
@@ -1231,12 +1276,13 @@
     const max = Number(S.settings.dailyMax) || 0;
     const room = capLeft();
     const pool = S.entries.filter((e) => isNew(e) && notRare(e) && inScope(e));
-    const newWant = Math.max(0, Number(S.settings.newPerDay) - S.daily.newDone);
+    const newDone = newDoneToday();
+    const newWant = Math.max(0, Number(S.settings.newPerDay) - newDone);
     const newLeft = Math.min(newWant, pool.length, room);
     let dueRoom = room - newLeft;
     if (max) {
-      const reserve = Math.min(Number(S.settings.newPerDay), S.daily.newDone + pool.length);  // 今天要留給新字的位子
-      const dueDone = Math.max(0, dayTotal() - S.daily.newDone);                               // 今天已經複習的到期字
+      const reserve = Math.min(Number(S.settings.newPerDay), newDone + pool.length);  // 今天要留給新字的位子
+      const dueDone = Math.max(0, dayTotal() - newDone);                               // 今天已經複習的到期字
       dueRoom = Math.max(0, Math.min(dueRoom, max - reserve - dueDone));
     }
     const due = dueAll.slice(0, dueRoom);
@@ -1273,6 +1319,129 @@
 
   // 中文意思拆成一段一段（去掉括號裡的說明），用來避免兩個選項意思一樣
   const zhParts = (z) => z.split(/[；;，,、／/]/).map((t) => t.replace(/[（(][^）)]*[）)]/g, '').trim()).filter(Boolean);
+  /* ---------- 容易搞混的字（只用單字本裡的字） ----------
+     1. 你搞混過的：選擇題選錯，記下「把 A 當成 B」
+     2. 易混淆組：Word 檔裡整理好的同組字
+     3. 拼字很像：只差一兩個字母（同一家族的字不算，例如 pessimism／pessimist）
+     4. 意思相近：中文意思有一樣的詞，而且這個詞不是很多字都有 */
+  const pairKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+  function editDist(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      let best = i;
+      for (let j = 1; j <= b.length; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (cur[j] < best) best = cur[j];
+      }
+      if (best > max) return max + 1;
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  // 去掉常見字尾，剩下的字根一樣就是同一家族（objection／objective、fortune／fortunate）
+  const SUFFIX = ['ations', 'ation', 'ition', 'tion', 'sion', 'ions', 'ion', 'ments', 'ment', 'ness', 'ities', 'ity', 'ives', 'ive', 'ings', 'ing', 'ally', 'ly', 'ers', 'er', 'ors', 'or', 'ists', 'ist', 'isms', 'ism', 'ize', 'ise', 'ical', 'ic', 'ous', 'ful', 'less', 'able', 'ible', 'ance', 'ence', 'ant', 'ent', 'ate', 'al', 'ure', 'ed', 'es', 'ies', 'y', 's', 'd', 'e'];
+  const stemOf = (w) => { for (const x of SUFFIX) if (w.length - x.length >= 4 && w.endsWith(x)) return w.slice(0, -x.length); return w; };
+  // 前面一樣、只有結尾是常見的變化（religion／religious、inevitable／inevitably、consistent／consistency）
+  const FAMILY_TAILS = new Set(['on|ous', 'ion|ious', 'e|y', 'le|ly', '|ly', 't|cy', 't|ce', 'nt|nce', 'nt|ncy', 'y|ies', 'ic|ical', 'ive|ion', 'ism|ist', 'ate|ation', 'e|ation', 'ce|t', 'ce|cy', 'te|cy', 'ty|tive', 'n|us', 'on|ve', 'al|e']);
+  function sameFamily(a, b) {
+    if (stemOf(a) === stemOf(b)) return true;
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    if (i < 4) return false;
+    const x = a.slice(i), y = b.slice(i);
+    return FAMILY_TAILS.has(x + '|' + y) || FAMILY_TAILS.has(y + '|' + x);
+  }
+  // 刪掉 1～2 個字母後的所有樣子：拼字只差一兩個字母的字，一定會有一樣的樣子（比一個一個比快很多）
+  function deletions(w, d) {
+    const out = new Set([w]);
+    let cur = [w];
+    for (let k = 0; k < d; k++) {
+      const next = [];
+      cur.forEach((t) => { for (let i = 0; i < t.length; i++) { const u = t.slice(0, i) + t.slice(i + 1); if (!out.has(u)) { out.add(u); next.push(u); } } });
+      cur = next;
+    }
+    return out;
+  }
+  let confCache = null;
+  function buildConf() {
+    const words = S.entries.filter((e) => e.type === 'word' && !e.temp && /^[a-z][a-z'-]+$/.test(e.text.toLowerCase()));
+    const map = new Map();
+    const add = (a, b, why) => {
+      if (a === b) return;
+      [[a, b], [b, a]].forEach(([x, y]) => {
+        const l = map.get(x) || map.set(x, []).get(x);
+        if (!l.some((c) => c.id === y)) l.push({ id: y, why });
+      });
+    };
+    // 拼字很像：5 個字母以上，長短最多差 1；8 個字母以上可以差 2 個字母
+    const W = words.map((e) => ({ id: e.id, w: e.text.toLowerCase() })).filter((x) => x.w.length >= 5);
+    const buckets = new Map();
+    W.forEach((x, i) => deletions(x.w, x.w.length >= 8 ? 2 : 1).forEach((k) => { const b = buckets.get(k); if (b) b.push(i); else buckets.set(k, [i]); }));
+    const tried = new Set();
+    buckets.forEach((b) => {
+      if (b.length < 2 || b.length > 40) return;
+      for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
+        const k = b[i] < b[j] ? b[i] * 100000 + b[j] : b[j] * 100000 + b[i];
+        if (tried.has(k)) continue;
+        tried.add(k);
+        const a = W[b[i]].w, c = W[b[j]].w;
+        if (Math.abs(a.length - c.length) > 1) continue;
+        const max = Math.min(a.length, c.length) >= 8 ? 2 : 1;
+        if (editDist(a, c, max) <= max && !sameFamily(a, c)) add(W[b[i]].id, W[b[j]].id, 'spell');
+      }
+    });
+    // 意思相近：同一個中文詞，最多 4 個字共用才算（太常見的詞不算）
+    const byZh = new Map();
+    words.forEach((e) => {
+      const toks = new Set(e.senses.flatMap((x) => zhParts(x.zh || '')).map((t) => t.replace(/[^㐀-鿿]/g, '')).filter((t) => t.length >= 2 && t.length <= 6));
+      toks.forEach((t) => (byZh.get(t) || byZh.set(t, []).get(t)).push(e));
+    });
+    byZh.forEach((list) => {
+      if (list.length < 2 || list.length > 4) return;
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        if (!sameFamily(list[i].text.toLowerCase(), list[j].text.toLowerCase())) add(list[i].id, list[j].id, 'mean');
+      }
+    });
+    confCache = { n: S.entries.length, map };
+    return confCache;
+  }
+  const CONF_WHY = { mix: '你搞混過', group: '易混淆組', spell: '拼字很像', mean: '意思相近' };
+  // 這個字最容易搞混的字（最多 max 個）：搞混過的優先，再來是同組、拼字、意思
+  function confusablesOf(e, max = 2) {
+    if (!e || e.type !== 'word') return [];
+    if (!confCache || confCache.n !== S.entries.length) buildConf();
+    const out = [];
+    const push = (id, why) => {
+      if (id === e.id || !byId(id) || S.notConf[pairKey(e.id, id)] || out.some((c) => c.id === id)) return;
+      out.push({ id, why });
+    };
+    Object.entries(S.mixups).filter(([k]) => k.split('|').includes(e.id)).sort((a, b) => b[1].n - a[1].n)
+      .forEach(([k]) => push(k.split('|').find((x) => x !== e.id), 'mix'));
+    const g = groupOf(e);
+    if (g) g.members.forEach((m) => push(m, 'group'));
+    const rank = { spell: 0, mean: 1 };
+    (confCache.map.get(e.id) || []).slice().sort((a, b) => rank[a.why] - rank[b.why]).forEach((c) => push(c.id, c.why));
+    return out.slice(0, max);
+  }
+  function noteMixup(a, b) {
+    const x = byId(a), y = byId(b);
+    if (!x || !y || x.type !== 'word' || y.type !== 'word' || a === b) return;
+    const k = pairKey(a, b);
+    const cur = S.mixups[k] || { n: 0, at: 0 };
+    S.mixups[k] = { n: cur.n + 1, at: Date.now() };
+    DB.setMeta('mixups', S.mixups).catch(dbFail);
+  }
+  // 複習時的提醒：答完或翻面後顯示
+  function confBox(e) {
+    const list = confusablesOf(e);
+    if (!list.length) return '';
+    return `<section class="conf-box"><p class="conf-h">${ic('alert')} 容易搞混</p>
+      ${list.map((c) => { const o = byId(c.id); return `<div class="conf-item"><b lang="en">${esc(o.text)}</b>${speakBtn(o.text, '播放發音', 'ex-speak')}<span class="conf-zh">${esc(zhOf(o))}</span><span class="conf-why">${CONF_WHY[c.why]}</span><button class="link small conf-no" data-act="conf-no" data-k="${esc(pairKey(e.id, c.id))}">不算</button></div>`; }).join('')}
+    </section>`;
+  }
+
   // byMeaning：選項是中文意思（看英文選中文、這句裡、對或錯），不放同組的近義字
   function optionsFor(e, byMeaning) {
     const same = !byMeaning && groupOf(e) ? groupOf(e).members.filter((m) => m !== e.id).map(byId).filter(Boolean) : [];
@@ -1290,7 +1459,9 @@
     const fits = (x) => (n === 1 ? wc(x.text) === 1 : Math.abs(wc(x.text) - n) <= 1 && (n > 4 || wc(x.text) <= 4));
     const words = S.entries.filter((x) => x.type === 'word' && !x.temp && x.id !== e.id && !same.includes(x) && !clash(x) && fits(x));
     const samePos = words.filter((x) => (x.senses[0] || {}).pos === pos);
-    const pickFrom = shuffle(samePos.length >= 6 ? samePos : words).slice(0, 3);
+    // 一半的機會，放一個容易搞混的字當錯誤選項，練習分辨
+    const conf = Math.random() < 0.5 ? confusablesOf(e, 3).map((c) => byId(c.id)).filter((x) => words.includes(x)).slice(0, 1) : [];
+    const pickFrom = [...conf, ...shuffle(samePos.length >= 6 ? samePos : words).filter((x) => !conf.includes(x))].slice(0, 3);
     return shuffle([e, ...same.slice(0, 3), ...pickFrom].slice(0, 4));
   }
 
@@ -1350,6 +1521,39 @@
     const s = S.session;
     const keep = s && sessionLeft(s) ? { ...s, undo: null, pick: null, flipped: false, picked: null, typed: '', detail: false, day: today() } : null;
     DB.setMeta('session', keep).catch(dbFail);
+    // 記下這一輪最後的變動時間，同步時兩台比較誰比較新
+    S.sessMark = { sid: s ? s.sid : (S.sessMark || {}).sid, at: Date.now(), day: today(), done: !keep };
+    DB.setMeta('sessmark', S.sessMark).catch(dbFail);
+  }
+  // 同步出去的這一輪：還沒做完就整份送出，做完了只送「做完了」
+  function sessOut() {
+    const m = S.sessMark;
+    if (!m || m.day !== today() || !m.sid) return null;
+    const s = S.session;
+    if (m.done || !s || s.sid !== m.sid || !sessionLeft(s)) return { sid: m.sid, at: m.at, day: m.day, done: true };
+    return { sid: s.sid, at: m.at, day: m.day, mode: s.mode, title: s.title, i: s.i, items: s.items };
+  }
+  // 另一台的這一輪比較新：接過來，按「繼續剛才的複習」就接著做同一份（正在這台做題時不換）
+  function adoptSession(r) {
+    if (!r || !r.sid || r.day !== today()) return false;
+    if ((r.at || 0) <= ((S.sessMark || {}).at || 0)) return false;
+    if (/review\/quiz/.test(location.hash)) return false;
+    const local = S.session;
+    if (r.done) {
+      S.sessMark = { sid: r.sid, at: r.at, day: r.day, done: true };
+      DB.setMeta('sessmark', S.sessMark).catch(dbFail);
+      if (local && local.sid === r.sid) { S.session = null; DB.setMeta('session', null).catch(dbFail); return true; }
+      return false;
+    }
+    const known = (id) => !!byId(id);
+    const ok = Array.isArray(r.items) && r.items.length && r.items.every((x) => known(x.id) && KIND[x.kind] && (!x.options || x.options.every(known)) && (!x.ids || x.ids.every(known)));
+    if (!ok || !sessionLeft(r)) return false;
+    S.session = { mode: r.mode, title: r.title, i: r.i || 0, items: r.items, sid: r.sid, flipped: false, picked: null, pick: null, typed: '', detail: false, undo: null };
+    toUndone(S.session);
+    S.sessMark = { sid: r.sid, at: r.at, day: r.day, done: false };
+    DB.setMeta('session', { ...S.session, day: today() }).catch(dbFail);
+    DB.setMeta('sessmark', S.sessMark).catch(dbFail);
+    return true;
   }
   function startSession(list, mode, title) {
     // 每天上限：再練一輪、自訂複習、頑固字也算在內
@@ -1357,7 +1561,7 @@
     if (left <= 0) { toast(`今天已經複習 ${dayTotal()} 個，明天再來`); go('review'); return; }
     if (list.length > left) list = list.slice(0, left);
     if (!list.length) { toast('沒有要複習的字'); return; }
-    S.session = { mode, title, i: 0, flipped: false, picked: null, pick: null, typed: '', items: mode === 'match' ? makeMatchItems(list) : list.map((e) => makeItem(e, mode === 'mix' ? pickKind(e) : mode)), undo: null };
+    S.session = { sid: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), mode, title, i: 0, flipped: false, picked: null, pick: null, typed: '', items: mode === 'match' ? makeMatchItems(list) : list.map((e) => makeItem(e, mode === 'mix' ? pickKind(e) : mode)), undo: null };
     if (!S.session.items.length) { S.session = null; toast('配對至少要 2 個單字'); return; }
     if (mode === 'match') { /* 已經分好組 */ } else if (mode === 'mix') {
       // 新字留在後段，先清到期的；同組的字不要連在一起
@@ -1375,7 +1579,21 @@
   }
   const startExtra = () => startSession(extraPool().slice(0, 10), 'mix', '再練一輪');
   const startExtraMatch = () => startSession(extraPool().filter((e) => e.type === 'word').slice(0, 10), 'match', '再練一輪（配對）');
-  const startToday = () => startSession(todayPlan().list, 'mix', '今天的複習');
+  // 開始今天的複習：先同步，確定兩台的進度一致，再排清單；另一台做到一半的，就接著做那一份
+  let starting = false;
+  async function startToday() {
+    if (starting) return;
+    starting = true;
+    try {
+      if (syncCfg().token && navigator.onLine !== false) {
+        toast('先同步，確定是最新的清單…');
+        await syncNow();
+        if (S.settings.sync && S.settings.sync.err) toast('同步失敗，先用這台的資料排：' + S.settings.sync.err);
+      }
+      if (S.session && sessionLeft(S.session)) { go('review/quiz'); return; }
+      startSession(todayPlan().list, 'mix', '今天的複習');
+    } finally { starting = false; }
+  }
   const startCustom = () => {
     const R = S.reviewSetup;
     startSession(shuffle(customPool()).slice(0, Number(S.settings.perSession)), R.mode, R.mode === 'mix' ? '自訂複習' : KIND[R.mode][0]);
@@ -1400,6 +1618,14 @@
     mine[day] = Math.max(0, (mine[day] || 0) + n);
     DB.setMeta('devlog', S.devLog).catch(dbFail);
   }
+  function bumpNew(n) {
+    const day = today();
+    const mine = S.devNew[DEVICE] || (S.devNew[DEVICE] = {});
+    mine[day] = Math.max(0, (mine[day] || 0) + n);
+    DB.setMeta('devnew', S.devNew).catch(dbFail);
+  }
+  // 今天做了幾個新字：兩台加起來（舊版的裝置沒有記錄，至少算這台的）
+  const newDoneToday = () => Math.max(S.daily.newDone, Object.values(S.devNew).reduce((t, m) => t + (m[today()] || 0), 0));
   const dayTotal = (day = today()) => Object.values(S.devLog).reduce((t, m) => t + (m[day] || 0), 0);
   // 今天還能複習幾個（Infinity＝不限）
   const capLeft = () => { const max = Number(S.settings.dailyMax) || 0; return max ? Math.max(0, max - dayTotal()) : Infinity; };
@@ -1445,7 +1671,8 @@
         : plan.list.length ? `
         <span class="today-n"><b class="tnum">${plan.list.length}</b> 個 · 約 ${mins} 分鐘</span>
         <span class="today-s">到期 ${plan.due.length} 個 + 新字 ${plan.fresh.length} 個（每天最多 ${plan.max || '不限'} 個${plan.held ? `，另外 ${plan.held} 個到期的留到下次` : ''}）</span>
-        <button class="btn today-btn" data-act="rv-today">開始今天的複習</button>`
+        <button class="btn today-btn" data-act="rv-today">開始今天的複習</button>
+        ${syncCfg().token ? `<span class="today-s small">${syncCfg().lastAt ? `上次同步：${rel(syncCfg().lastAt)}；按開始會先同步` : '按開始會先同步'}</span>` : ''}`
         : `<span class="today-n">${doneToday ? `今天複習了 <b class="tnum">${doneToday}</b> 次，${plan.held ? '今天的份量做完了' : '都完成了'}` : '今天沒有要複習的字'}</span>
         <span class="today-s">${plan.held ? `今天最多 ${plan.max} 個，還有 ${plan.held} 個到期的字，明天再複習。` : inR.length ? '想多學一點，可以再練一輪新字。到期的字還是照原本的日子複習。' : '在查詢結果或單字庫點星號，或匯入你的單字簿。'}</span>
         ${extraPool().length && capLeft() > 0 ? `<button class="btn today-btn" data-act="rv-extra">再練一輪（${Math.min(10, extraPool().length)} 個新字）</button>` : ''}
@@ -1528,6 +1755,7 @@
   const answerBox = (e, it) => e.type !== 'word' ? '' : `<section class="ans-box">
       <div class="ans-head"><b class="ans-word" lang="en">${esc(e.text)}</b>${e.ipa ? `<span class="ipa">${esc(e.ipa)}</span>` : ''}${speakBtn(e.text, '播放發音', 'card-speak')}</div>
       ${sensesBlock(e)}
+      ${confBox(e)}
       ${it && it.ex && it.ex.en ? `<div class="ans-ex"><span class="muted small">題目的句子</span>${speakBtn(it.ex.en, '播放例句', 'ex-speak')}</div>` : ''}
     </section>`;
   const autoSay = (e) => { if (S.settings.reviewSpeak === 'on' && e && e.type === 'word') speak(e.text); };
@@ -1625,7 +1853,7 @@
   }
   const cardBack = (e) => (e.type === 'word'
     ? `${sensesBlock(e)}${e.forms && e.forms.infl ? `<p class="infl small" lang="en">${esc(e.forms.infl)}</p>` : ''}${shortExamples(e).map((x, k) => `<div class="card-ex">${x.lifeTag && !k ? '<span class="easy-tag">生活例句</span>' : x.dictTag ? '<span class="easy-tag dict-tag">字典例句</span>' : ''}<div class="ex-en small" lang="en">${peekText(x.en, e.text)} ${speakBtn(x.en, '播放例句', 'ex-speak')}</div>${x.zh ? `<div class="ex-zh">${esc(x.zh)}</div>` : ''}</div>`).join('')}`
-    : `<p class="sent-zh">${esc(e.zh)}</p>`) + (e.src === 'new' && e.notes.length ? `<p class="rv-notes">${ic('pen')} ${esc(e.notes.join('；'))}</p>` : '');
+    : `<p class="sent-zh">${esc(e.zh)}</p>`) + (e.src === 'new' && e.notes.length ? `<p class="rv-notes">${ic('pen')} ${esc(e.notes.join('；'))}</p>` : '') + confBox(e);
 
   const RENDER = {
     flash(s, it, e) {
@@ -1670,7 +1898,7 @@
         <span class="ipa-row">${e.ipa ? `<span class="ipa">${esc(e.ipa)}</span>` : ''}${speakBtn(e.text, '播放發音', 'card-speak')}</span>
         ${!s.picked ? '<span class="muted small">選出正確的中文意思</span>' : ''}
       </section>
-      ${choiceList(s, it)}${s.picked ? nextBar(s, s.picked === it.id) : ''}`;
+      ${s.picked ? confBox(e) : ''}${choiceList(s, it)}${s.picked ? nextBar(s, s.picked === it.id) : ''}`;
     },
     sense(s, it, e) {
       return `
@@ -1797,7 +2025,7 @@
   function applyGrade(e, g) {
     const wasNew = !e.review.reps;
     e.review = scheduleFor(e, g);
-    if (wasNew) { rollDaily(); S.daily.newDone++; DB.setMeta('daily', S.daily).catch(dbFail); }
+    if (wasNew) { rollDaily(); S.daily.newDone++; DB.setMeta('daily', S.daily).catch(dbFail); bumpNew(1); }
     S.log[today()] = (S.log[today()] || 0) + 1;
     DB.setMeta('log', S.log).catch(dbFail);
     bumpDev(1);
@@ -1827,6 +2055,7 @@
     S.daily = u.daily; DB.setMeta('daily', S.daily).catch(dbFail);
     S.log[today()] = u.log; DB.setMeta('log', S.log).catch(dbFail);
     if (!u.again) bumpDev(-1);
+    if (!u.again && !u.review.reps) bumpNew(-1);
     s.items.length = u.len;
     s.i = u.i; s.items[s.i].result = u.result; s.items[s.i].next = u.next;
     s.flipped = false; s.picked = null; s.pick = null; s.typed = ''; s.undo = null; s.detail = false;
@@ -2073,6 +2302,10 @@
         <h3>複習怎麼排</h3>
         <p>間隔是階梯式：7 → 15 → 30 → 45 → 60 → 90 天，最長 90 天。新字：不熟 3 天、記得 7 天、簡單 15 天、很熟 30 天。複習過的字：不熟 7 天（回第一階），記得往上一階（至少 15 天），簡單往上兩階（至少 1 個月），很熟往上三階（至少 45 天）。每天最多複習 50 個（手機和電腦加起來）：先留 20 個給新字，到期的字最多 30 個；到期的字太多時，上次按「不熟」的先，再來是還不熟的（7、15 天），很熟的最後，其餘留到下次，不會消失。新字用完後，50 個全部給到期的字。今天的複習做完，還想多學，可以按「再練一輪」再學 10 個新字。</p>
         <p>選好按鈕後，要再按「下一題」才會換卡；按錯了可以按「改」重選（電腦可以按 1–4 選、Enter 下一題）。複習到一半離開，下次打開會出現「繼續剛才的複習」，從同一張卡接著做。手機翻面後可以點例句裡的字，跳出小視窗看意思；電腦直接用左邊的「查詢」，再按「複習」就回到同一張卡。</p>
+        <p>按「開始今天的複習」會先同步，兩台的進度一致才排清單。手機做到一半，換到電腦按開始，會接著做同一份；每天 20 個新字是兩台加起來算。</p>
+        <p>答完或翻面後，下面會提醒「容易搞混」的字：你選錯過的、Word 檔的同組字、拼字只差一兩個字母的、中文意思相近的（只用單字本裡的字）。不覺得會搞混就按「不算」，以後不再提醒。</p>
+        <p>單字分級：複習過的字分成困難、中等、簡單，電腦在查詢頁右邊，手機在「單字庫」的「分級」。</p>
+        <p>電腦版反白文字按右鍵，可以直接「查詢」；手機長按反白後，選單裡也有「查詢」。</p>
         <p>每天只出到期的字，加上有上限的新字。每天花 10–15 分鐘，比一次猛背有效。</p>
         <p>題型：新字用閃卡；學過的字輪流出閃卡、例句挖空、看英文選中文、這句裡是什麼意思、對或錯；有同組字的偶爾出易混淆辨析。做完今天的複習，可以用「配對」練新字。不考拼字，也不考聽發音。</p>
         <p>生活例句：在「更多 → 匯出 / 匯入 JSON」選生活例句檔（danciben-life.json），每個字會加上兩句日常會用的例句，複習卡片優先顯示。</p>
@@ -2406,7 +2639,7 @@
       }
       entries[e.id] = c;
     });
-    return { app: 'danciben-sync', v: 1, at: Date.now(), entries, tomb: S.tomb, log: S.log, devlog: S.devLog };
+    return { app: 'danciben-sync', v: 1, at: Date.now(), entries, tomb: S.tomb, log: S.log, devlog: S.devLog, devnew: S.devNew, sess: sessOut(), mix: S.mixups, notconf: S.notConf };
   }
   // reviewed：收集另一台複習過（進度比這台新）的字
   function mergeRemote(rem, reviewed = new Set()) {
@@ -2439,15 +2672,33 @@
       Object.entries(days || {}).forEach(([k, v]) => { if ((m[k] || 0) !== v && v > (m[k] || 0)) { m[k] = v; devChanged++; } });
     });
     if (devChanged) DB.setMeta('devlog', S.devLog).catch(dbFail);
+    let newChanged = 0;
+    Object.entries(rem.devnew || {}).forEach(([dev, days]) => {
+      if (dev === DEVICE) return;
+      const m = S.devNew[dev] || (S.devNew[dev] = {});
+      Object.entries(days || {}).forEach(([k, v]) => { if (v > (m[k] || 0)) { m[k] = v; newChanged++; } });
+    });
+    if (newChanged) DB.setMeta('devnew', S.devNew).catch(dbFail);
+    if (adoptSession(rem.sess)) changed++;
+    let confChanged = 0;
+    Object.entries(rem.mix || {}).forEach(([k, v]) => { const c = S.mixups[k]; if (v && (!c || v.n > c.n)) { S.mixups[k] = v; confChanged++; } });
+    Object.entries(rem.notconf || {}).forEach(([k, t]) => { if (!S.notConf[k]) { S.notConf[k] = t; confChanged++; } });
+    if (confChanged) { DB.setMeta('mixups', S.mixups).catch(dbFail); DB.setMeta('notconf', S.notConf).catch(dbFail); }
     if (touched.size) saveEntries([...touched]);
     saveTomb();
     DB.setMeta('log', S.log).catch(dbFail);
     return changed + touched.size + (devChanged ? 1 : 0);
   }
-  async function syncNow(manual) {
+  // 同步中又叫一次：等正在跑的那一次結束（開始複習前要等同步完成）
+  let syncP = null;
+  function syncNow(manual) {
+    if (syncing) { syncAgain = true; if (manual) toast('同步中…'); return syncP || Promise.resolve(); }
+    syncP = syncRun(manual);
+    return syncP;
+  }
+  async function syncRun(manual) {
     const cfg = syncCfg();
     if (!cfg.token) { if (manual) toast('請先貼上通行碼'); return; }
-    if (syncing) { syncAgain = true; return; }
     syncing = true;
     syncBtnState();
     if (manual) toast('同步中…');
@@ -2596,6 +2847,14 @@
     clear: () => { S.draft = ''; render(); document.getElementById('q').focus(); },
     'set-usage': (d) => { const e = byId(d.id); e.usage = e.usage === d.u ? null : d.u; e.edited = true; e.editAt = Date.now(); saveEntry(e); render(); },
     'lib-filter': (d) => { S.lib.filter = d.f; S.lib.limit = 100; render(); },
+    'conf-no': (d) => {
+      S.notConf[d.k] = Date.now();
+      DB.setMeta('notconf', S.notConf).catch(dbFail);
+      scheduleSync();
+      toast('這一組以後不再提醒');
+      render();
+    },
+    'lib-level': (d) => { S.lib.level = d.l; S.lib.limit = 100; render(); },
     'lib-usage': (d) => { S.lib.usage = d.u; S.lib.limit = 100; render(); },
     'lib-tag': (d) => { S.lib = { ...S.lib, tag: d.t, filter: 'all', usage: 'all', q: '', sort: 'file', limit: 100 }; go('library'); },
     'lib-more': () => { S.lib.limit += 100; render(); },
@@ -2664,6 +2923,8 @@
       const s = S.session; const it = s.items[s.i];
       if (s.picked) return;
       s.picked = d.id;
+      // 記下「把哪個字當成哪個字」：選英文字的題目（挖空、辨析）一定記；選中文的題目，只在選到本來就像的字時才記（瞎猜不算）
+      if (d.id !== it.id && (['cloze', 'confuse'].includes(it.kind) || confusablesOf(byId(it.id), 99).some((c) => c.id === d.id))) noteMixup(it.id, d.id);
       grade(d.id === it.id ? 3 : 1);
       render();
       autoSay(byId(it.id));
@@ -2776,6 +3037,10 @@
       ]);
       S.tomb = (await DB.getMeta('tomb')) || {};
       S.devLog = (await DB.getMeta('devlog')) || {};
+      S.devNew = (await DB.getMeta('devnew')) || {};
+      S.mixups = (await DB.getMeta('mixups')) || {};
+      S.notConf = (await DB.getMeta('notconf')) || {};
+      S.sessMark = (await DB.getMeta('sessmark')) || null;
       lifeItems = (await DB.getMeta('lifeItems')) || {};
       const sess = await DB.getMeta('session');
       // 舊版：查過的字會自動存進單字庫。現在只有按「加入複習」才保存，
@@ -2845,7 +3110,7 @@
       S.log = log || {};
       S.daily = daily || S.daily;
       // 今天還沒複習完的那一輪：接著做（同一張卡，不重新洗牌）
-      if (sess && sess.day === today() && sess.items && sessionLeft(sess) && sess.items.every((x) => byId(x.id) && KIND[x.kind])) { S.session = sess; toUndone(sess); }
+      if (sess && sess.day === today() && sess.items && sessionLeft(sess) && sess.items.every((x) => byId(x.id) && KIND[x.kind])) { S.session = sess; if (!sess.sid) sess.sid = 'old' + sess.day; toUndone(sess); }
       else if (sess) DB.setMeta('session', null).catch(dbFail);
     } catch (err) {
       document.getElementById('view').innerHTML = `<p class="empty">無法開啟本機資料庫：${esc(err.message || err)}<br>請確認沒有使用無痕模式。</p>`;
@@ -2862,6 +3127,7 @@
       await syncSeed();
     }
     S.ready = true;
+    setTimeout(() => { try { buildConf(); } catch (e) { /* 用到時再算 */ } }, 3000);   // 容易搞混的字先算好，複習時不卡
 
     // 分享進來（share_target 會以 ?text=... 開啟）
     try {
