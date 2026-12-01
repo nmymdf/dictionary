@@ -5,7 +5,7 @@
 
   /* ---------- 狀態 ---------- */
   const DAYMS = 86400000;
-  const APP_VERSION = '1.16.0';
+  const APP_VERSION = '1.16.1';
   const APP_DATE = '2026/10/01';
   const IS_DESKTOP = !!window.DesktopApp;
   const DEFAULT_SETTINGS = {
@@ -1433,12 +1433,27 @@
     S.mixups[k] = { n: cur.n + 1, at: Date.now() };
     DB.setMeta('mixups', S.mixups).catch(dbFail);
   }
-  // 複習時的提醒：答完或翻面後顯示
+  // 容易搞混的字用的短例句：有中文翻譯、最短的一句（生活例句、字典例句都可以）
+  function simpleEx(o) {
+    const all = [...(o.life || []), ...o.examples].filter((x) => x.en && hasWord(x.en, o.text));
+    const withZh = all.filter((x) => x.zh);
+    return (withZh.length ? withZh : all).slice().sort((a, b) => a.en.length - b.en.length)[0] || null;
+  }
+  // 複習時的提醒：答完或翻面後顯示（每個字：發音、詞性和意思、一句簡單的短例句）
   function confBox(e) {
     const list = confusablesOf(e);
     if (!list.length) return '';
     return `<section class="conf-box"><p class="conf-h">${ic('alert')} 容易搞混</p>
-      ${list.map((c) => { const o = byId(c.id); return `<div class="conf-item"><b lang="en">${esc(o.text)}</b>${speakBtn(o.text, '播放發音', 'ex-speak')}<span class="conf-zh">${esc(zhOf(o))}</span><span class="conf-why">${CONF_WHY[c.why]}</span><button class="link small conf-no" data-act="conf-no" data-k="${esc(pairKey(e.id, c.id))}">不算</button></div>`; }).join('')}
+      ${list.map((c) => {
+    const o = byId(c.id);
+    const ex = simpleEx(o);
+    const senses = o.senses.length ? o.senses.slice(0, 2).map((x) => `<span class="conf-sense"><span class="pos">${esc(x.pos)}</span>${esc(x.zh.length > 24 ? x.zh.slice(0, 24) + '…' : x.zh)}</span>`).join('') : `<span class="conf-sense">${esc(zhOf(o))}</span>`;
+    return `<div class="conf-item">
+        <div class="conf-line"><b lang="en">${esc(o.text)}</b>${speakBtn(o.text, '播放發音', 'ex-speak')}<span class="conf-why">${CONF_WHY[c.why]}</span><button class="link small conf-no" data-act="conf-no" data-k="${esc(pairKey(e.id, c.id))}">不算</button></div>
+        <div class="conf-senses">${senses}</div>
+        ${ex ? `<div class="conf-ex"><span lang="en">${highlight(ex.en, o.text)}</span>${speakBtn(ex.en, '播放例句', 'ex-speak')}${ex.zh ? `<div class="conf-ex-zh">${esc(ex.zh)}</div>` : ''}</div>` : ''}
+      </div>`;
+  }).join('')}
     </section>`;
   }
 

@@ -1227,7 +1227,12 @@ html:not(.wide) .topbar .brand-meta { flex-direction: column; gap: 0; align-item
 /* v1.16 容易搞混的提醒 */
 .conf-box { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--accent-weak); display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .conf-h { margin: 0; font-weight: 700; font-size: .9rem; display: flex; align-items: center; gap: 6px; }
-.conf-item { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.conf-zh { color: var(--ink); }
+.conf-item { display: flex; flex-direction: column; gap: 3px; padding-top: 6px; border-top: 1px solid var(--line); }
+.conf-item:first-of-type { border-top: 0; padding-top: 0; }
+.conf-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.conf-senses { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--ink); }
+.conf-sense .pos { margin-right: 4px; }
+.conf-ex { font-size: .92em; color: var(--ink); }
+.conf-ex-zh { color: var(--muted); font-size: .9em; }
 .conf-why { font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
 .conf-no { margin-left: auto; }
